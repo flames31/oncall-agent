@@ -1,0 +1,47 @@
+{{define "layout"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>On-Call Agent · Incidents</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/htmx.min.js" defer></script>
+</head>
+<body>
+  <div id="loadbar" class="loadbar"></div>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <header class="topbar">
+    <div class="brand">🛰️ <span>on-call agent</span></div>
+    <nav>
+      <a href="/" class="{{if eq .Nav "dashboard"}}active{{end}}">Dashboard</a>
+      <a href="/incidents" class="{{if eq .Nav "incidents"}}active{{end}}">Incidents</a>
+      <a href="/metrics" class="ext">Metrics ↗</a>
+    </nav>
+  </header>
+  <main>
+    {{template "content" .}}
+  </main>
+  <script>
+    // Global load bar — show it for mutations (POSTs), not the 15s polling GETs.
+    var bar = document.getElementById("loadbar");
+    document.body.addEventListener("htmx:beforeRequest", function (e) {
+      var verb = (e.detail.requestConfig && e.detail.requestConfig.verb || "get").toLowerCase();
+      if (verb !== "get") bar.classList.add("active");
+    });
+    function hideBar() { bar.classList.remove("active"); }
+    document.body.addEventListener("htmx:afterRequest", hideBar);
+    document.body.addEventListener("htmx:responseError", hideBar);
+    document.body.addEventListener("htmx:sendError", hideBar);
+
+    // Auto-dismiss toasts a few seconds after they are swapped in.
+    document.body.addEventListener("htmx:afterSwap", function () {
+      document.querySelectorAll("#toasts .toast:not(.leaving)").forEach(function (t) {
+        setTimeout(function () {
+          t.classList.add("leaving");
+          setTimeout(function () { t.remove(); }, 350);
+        }, 3200);
+      });
+    });
+  </script>
+</body>
+</html>{{end}}

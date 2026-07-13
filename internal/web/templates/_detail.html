@@ -1,0 +1,122 @@
+{{define "toast"}}{{if .}}<div id="toasts" hx-swap-oob="afterbegin"><div class="toast">{{.}}</div></div>{{end}}{{end}}
+
+{{define "incident_detail"}}
+{{template "toast" .Flash}}
+<div id="detail" class="card">
+  {{with .Incident}}
+  <div class="detail-head">
+    <div>
+      <span class="badge {{severityClass .Severity}}">{{.Severity}}</span>
+      <span class="badge {{statusClass .Status}}">{{.Status}}</span>
+      {{if .Confidence}}<span class="badge {{confidenceClass .Confidence}}">{{.Confidence}} confidence</span>{{end}}
+    </div>
+    <h1>{{.AlertName}}</h1>
+    <p class="sub">{{.Service}} · fired {{ts .StartsAt}} · investigated in {{dur .InvestigationMS}}</p>
+    {{if .Description}}<p class="desc">{{.Description}}</p>{{end}}
+  </div>
+  {{end}}
+
+  <div class="actions-bar">
+    {{with .Incident}}
+    <form hx-post="/incidents/{{.ID}}/status" hx-target="#detail" hx-swap="outerHTML" hx-disabled-elt="find button" class="inline">
+      <input type="hidden" name="status" value="acknowledged">
+      <input type="text" name="owner" placeholder="owner (optional)" value="{{.Owner}}">
+      <button {{if eq .Status "acknowledged"}}disabled{{end}}>Acknowledge</button>
+    </form>
+    <form hx-post="/incidents/{{.ID}}/status" hx-target="#detail" hx-swap="outerHTML" hx-disabled-elt="find button" class="inline">
+      <input type="hidden" name="status" value="resolved">
+      <button class="primary" {{if eq .Status "resolved"}}disabled{{end}}>Resolve</button>
+    </form>
+    <form hx-post="/incidents/{{.ID}}/status" hx-target="#detail" hx-swap="outerHTML" hx-disabled-elt="find button" class="inline">
+      <input type="hidden" name="status" value="open">
+      <button {{if eq .Status "open"}}disabled{{end}}>Reopen</button>
+    </form>
+    <form hx-post="/incidents/{{.ID}}/rerun" hx-target="#detail" hx-swap="outerHTML" hx-disabled-elt="find button"
+          hx-confirm="Start a fresh investigation? This creates a new incident." class="inline push">
+      <button class="ghost">↻ Re-run investigation</button>
+    </form>
+    {{end}}
+  </div>
+
+  {{with .Incident}}
+  {{if .InvestigationError}}
+  <div class="report-block err-block">
+    <h3>Investigation failed</h3>
+    <p>{{.InvestigationError}}</p>
+  </div>
+  {{else if .Result}}
+  <div class="report-block">
+    <h3>Root cause</h3>
+    <p>{{.RootCause}}</p>
+  </div>
+  {{if .Result.Evidence}}
+  <div class="report-block">
+    <h3>Supporting evidence</h3>
+    <ul>{{range .Result.Evidence}}<li>{{.}}</li>{{end}}</ul>
+  </div>
+  {{end}}
+  {{if .Result.RecommendedActions}}
+  <div class="report-block">
+    <h3>Recommended actions</h3>
+    <ol>{{range .Result.RecommendedActions}}<li>{{.}}</li>{{end}}</ol>
+  </div>
+  {{end}}
+  {{if .Result.SimilarIncidents}}
+  <div class="report-block">
+    <h3>Similar past incidents</h3>
+    <ul>{{range .Result.SimilarIncidents}}<li>{{.}}</li>{{end}}</ul>
+  </div>
+  {{end}}
+
+  <div class="feedback-bar">
+    <span>Was this root cause correct?
+      {{if isTrue .FeedbackCorrect}}<em class="fb-state ok">✓ rated correct</em>
+      {{else if isFalse .FeedbackCorrect}}<em class="fb-state bad">✗ rated incorrect</em>{{end}}
+    </span>
+    <form hx-post="/incidents/{{.ID}}/feedback" hx-target="#detail" hx-swap="outerHTML" hx-disabled-elt="find button" class="inline">
+      <input type="hidden" name="correct" value="true">
+      <button class="ok {{if isTrue .FeedbackCorrect}}chosen{{end}}">✅ Correct</button>
+    </form>
+    <form hx-post="/incidents/{{.ID}}/feedback" hx-target="#detail" hx-swap="outerHTML" hx-disabled-elt="find button" class="inline">
+      <input type="hidden" name="correct" value="false">
+      <button class="bad {{if isFalse .FeedbackCorrect}}chosen{{end}}">❌ Incorrect</button>
+    </form>
+  </div>
+
+  <div class="meta">
+    Model: {{.Model}} · Iterations: {{.Iterations}} · Tokens: {{.Tokens}} · Fingerprint: <code>{{.Fingerprint}}</code>
+  </div>
+  {{else}}
+  <div class="report-block investigating">
+    <span class="spinner-inline"></span>
+    <p class="muted">Investigation in progress… this panel refreshes automatically.</p>
+  </div>
+  {{end}}
+  {{end}}
+</div>
+{{end}}
+
+{{define "incident_notes"}}
+{{template "toast" .Flash}}
+<div id="notes" class="card">
+  <h2>Notes</h2>
+  {{if .Notes}}
+  <ul class="notes">
+    {{range .Notes}}
+    <li>
+      <div class="note-meta"><span class="note-author">{{.Author}}</span> · <span class="muted">{{ago .CreatedAt}}</span></div>
+      <div class="note-body">{{.Body}}</div>
+    </li>
+    {{end}}
+  </ul>
+  {{else}}
+  <p class="muted">No notes yet.</p>
+  {{end}}
+  <form hx-post="/incidents/{{.Incident.ID}}/notes" hx-target="#notes" hx-swap="outerHTML"
+        hx-disabled-elt="find button" hx-on::after-request="this.reset()" class="note-form">
+    <input type="text" name="author" placeholder="your name">
+    <textarea name="body" placeholder="Add a note…" required></textarea>
+    <button class="primary">Add note</button>
+  </form>
+</div>
+{{end}}

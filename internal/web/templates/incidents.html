@@ -1,0 +1,26 @@
+{{define "content"}}
+<h1>Incidents</h1>
+
+<form class="filters card" hx-get="/incidents" hx-target="#rows" hx-swap="innerHTML"
+      hx-trigger="submit, change from:select, keyup changed delay:400ms from:input[name='q']">
+  <input type="search" name="q" placeholder="Search alert, service, root cause…" value="{{.Filter.Query}}">
+  <select name="status">
+    <option value="">Any status</option>
+    <option value="open" {{if eq .Filter.Status "open"}}selected{{end}}>Open</option>
+    <option value="acknowledged" {{if eq .Filter.Status "acknowledged"}}selected{{end}}>Acknowledged</option>
+    <option value="resolved" {{if eq .Filter.Status "resolved"}}selected{{end}}>Resolved</option>
+  </select>
+  <select name="severity">
+    <option value="">Any severity</option>
+    <option value="critical" {{if eq .Filter.Severity "critical"}}selected{{end}}>Critical</option>
+    <option value="warning" {{if eq .Filter.Severity "warning"}}selected{{end}}>Warning</option>
+    <option value="info" {{if eq .Filter.Severity "info"}}selected{{end}}>Info</option>
+  </select>
+  <input type="text" name="service" placeholder="Service" value="{{.Filter.Service}}">
+  <noscript><button type="submit">Filter</button></noscript>
+</form>
+
+<div id="rows">
+  {{template "incident_rows" .}}
+</div>
+{{end}}
