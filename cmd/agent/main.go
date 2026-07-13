@@ -20,6 +20,7 @@ import (
 	"github.com/flames31/oncall-agent/internal/report"
 	"github.com/flames31/oncall-agent/internal/store"
 	"github.com/flames31/oncall-agent/internal/tools"
+	"github.com/flames31/oncall-agent/internal/web"
 	"github.com/flames31/oncall-agent/internal/webhook"
 )
 
@@ -106,6 +107,9 @@ func main() {
 	// Real Prometheus metrics endpoint
 	mux.Handle("GET /metrics", promhttp.Handler())
 
+	// ── Incident dashboard (web UI) ───────────────────────────────────────
+	web.New(db, pool).Register(mux)
+
 	// Feedback handler
 	mux.HandleFunc("POST /slack/actions", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -133,6 +137,12 @@ func main() {
 			}); err != nil {
 				slog.Error("feedback write failed", "error", err)
 				return
+			}
+
+			// Mirror the rating onto the incident row so the dashboard and
+			// Slack stay in sync.
+			if err := db.SetIncidentFeedback(ctx, fingerprint, correct); err != nil {
+				slog.Warn("incident feedback update failed", "error", err)
 			}
 
 			if correct {

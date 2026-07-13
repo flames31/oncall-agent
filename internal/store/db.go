@@ -75,6 +75,74 @@ func (db *DB) Migrate(ctx context.Context) error {
 			`CREATE INDEX IF NOT EXISTS deployments_service_time_idx
 			     ON deployments (service, deployed_at DESC)`,
 		},
+		{
+			"create incidents table",
+			`CREATE TABLE IF NOT EXISTS incidents (
+				id                  BIGSERIAL   PRIMARY KEY,
+				fingerprint         TEXT        NOT NULL,
+				source              TEXT        NOT NULL DEFAULT '',
+				service             TEXT        NOT NULL DEFAULT '',
+				alert_name          TEXT        NOT NULL DEFAULT '',
+				severity            TEXT        NOT NULL DEFAULT '',
+				description         TEXT        NOT NULL DEFAULT '',
+				labels              JSONB,
+				starts_at           TIMESTAMPTZ,
+				status              TEXT        NOT NULL DEFAULT 'open',
+				owner               TEXT,
+				result              JSONB,
+				confidence          TEXT,
+				root_cause          TEXT,
+				model               TEXT,
+				iterations          INT         NOT NULL DEFAULT 0,
+				tokens              INT         NOT NULL DEFAULT 0,
+				investigation_ms    BIGINT      NOT NULL DEFAULT 0,
+				slack_ts            TEXT,
+				investigation_error TEXT,
+				feedback_correct    BOOLEAN,
+				created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+				updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+			)`,
+		},
+		{
+			"create incidents created_at index",
+			`CREATE INDEX IF NOT EXISTS incidents_created_at_idx
+			     ON incidents (created_at DESC)`,
+		},
+		{
+			"create incidents status index",
+			`CREATE INDEX IF NOT EXISTS incidents_status_idx
+			     ON incidents (status)`,
+		},
+		{
+			"create incidents severity index",
+			`CREATE INDEX IF NOT EXISTS incidents_severity_idx
+			     ON incidents (severity)`,
+		},
+		{
+			"create incidents service index",
+			`CREATE INDEX IF NOT EXISTS incidents_service_idx
+			     ON incidents (service)`,
+		},
+		{
+			"create incidents fingerprint index",
+			`CREATE INDEX IF NOT EXISTS incidents_fingerprint_idx
+			     ON incidents (fingerprint)`,
+		},
+		{
+			"create incident_notes table",
+			`CREATE TABLE IF NOT EXISTS incident_notes (
+				id          BIGSERIAL   PRIMARY KEY,
+				incident_id BIGINT      NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
+				author      TEXT        NOT NULL DEFAULT '',
+				body        TEXT        NOT NULL,
+				created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+			)`,
+		},
+		{
+			"create incident_notes index",
+			`CREATE INDEX IF NOT EXISTS incident_notes_incident_idx
+			     ON incident_notes (incident_id, created_at)`,
+		},
 	}
 
 	for _, step := range steps {

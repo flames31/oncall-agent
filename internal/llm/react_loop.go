@@ -66,6 +66,19 @@ func (inv *Investigator) RunInvestigation(
 
 		resp, err := inv.client.Chat(ctx, messages, toolDefs)
 		if err != nil {
+			// Some Groq models finalize by emitting an unsupported tool call
+			// (e.g. gpt-oss calling a `json` tool, or Llama producing a
+			// malformed call), which Groq rejects with a 400. If we've already
+			// gathered evidence, coax a final answer with tools disabled rather
+			// than failing the whole investigation.
+			if iter > 0 {
+				slog.Warn("tool-enabled chat failed mid-loop; forcing final answer without tools",
+					"iter", iter+1, "error", err)
+				if result := inv.forceFinalAnswer(ctx, messages, &totalTokens, iter+1); result != nil {
+					return result, nil
+				}
+				return failsafeResult(alert, totalTokens, inv.client.model), nil
+			}
 			return nil, fmt.Errorf("iteration %d: %w", iter+1, err)
 		}
 
@@ -176,6 +189,46 @@ func (inv *Investigator) RunInvestigation(
 	return failsafeResult(alert, totalTokens, inv.client.model), nil
 }
 
+// forceFinalAnswer makes one tools-disabled call asking the model to emit its
+// final JSON answer from the evidence already gathered. Returns nil if it can't
+// produce a parseable result (caller then falls back to failsafeResult).
+func (inv *Investigator) forceFinalAnswer(
+	ctx context.Context,
+	messages []openai.ChatCompletionMessage,
+	totalTokens *int,
+	iterations int,
+) *InvestigationResult {
+	messages = append(messages, openai.ChatCompletionMessage{
+		Role: openai.ChatMessageRoleUser,
+		Content: "Based on the evidence gathered so far, provide your final answer now. " +
+			"Output ONLY the JSON object described in the system prompt — no tool calls, " +
+			"no markdown, no prose. Start with { and end with }.",
+	})
+
+	resp, err := inv.client.Chat(ctx, messages, nil) // tools disabled
+	if err != nil {
+		slog.Warn("forced final answer call failed", "error", err)
+		return nil
+	}
+	*totalTokens += resp.Usage.TotalTokens
+
+	result, err := parseResult(resp.Content)
+	if err != nil {
+		slog.Warn("forced final answer unparseable", "error", err)
+		return nil
+	}
+
+	result.IterationsUsed = iterations
+	result.TokensUsed = *totalTokens
+	result.ModelUsed = inv.client.model
+	slog.Info("investigation complete (forced finalize)",
+		"confidence", result.Confidence,
+		"iterations", result.IterationsUsed,
+		"tokens", result.TokensUsed,
+	)
+	return result
+}
+
 // parseResult strips optional markdown fences and parses the JSON.
 func parseResult(content string) (*InvestigationResult, error) {
 	// Strip ```json ... ``` or ``` ... ``` fences if present
@@ -232,11 +285,4 @@ func failsafeResult(alert webhook.Alert, tokens int, model string) *Investigatio
 		TokensUsed:       tokens,
 		ModelUsed:        model,
 	}
-}
-
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
 }

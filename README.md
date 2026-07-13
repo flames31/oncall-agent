@@ -20,7 +20,7 @@ The output is a Slack Block Kit message with a confidence badge (High / Medium /
 | Component | Technology |
 
 | Language | Go 1.22 |
-| LLM | Groq API — `moonshotai/kimi-k2-instruct` |
+| LLM | Groq API — `openai/gpt-oss-120b` (any tool-use-capable Groq model) |
 | Webhook sources | Alertmanager, PagerDuty V3 |
 | Metrics | Prometheus HTTP API |
 | Logs | Loki (LogQL) |
@@ -40,21 +40,65 @@ cd oncall-agent
 cp .env.example .env
 # Edit .env — add GROQ_API_KEY and SLACK_BOT_TOKEN
 
-cd deploy && docker compose up -d --build
+./stack.sh up        # build + start the whole stack, wait until the agent is ready
+./stack.sh seed      # seed the runbook knowledge base (run once)
 
-# Seed runbooks (once)
-cd .. && go run scripts/seed_runbooks.go
-
-# Trigger the demo
-curl http://localhost:9001/break
-# Report arrives in #incidents within ~90 seconds
-
-curl http://localhost:9001/fix
+./stack.sh break     # break the demo service — an alert fires in ~90s
+#                      a report arrives in #incidents and on the dashboard
+./stack.sh fix       # restore the demo service
 ```
 
-Grafana dashboard: http://localhost:3000
+Incident dashboard: http://localhost:8080 · Grafana (ops metrics): http://localhost:3000
+
+> **Note on timing:** after `break`, an incident takes ~90s–2m to appear —
+> Prometheus scrape (15s) + the rule's `for: 1m` + Alertmanager `group_wait` +
+> the investigation itself. To re-investigate without waiting for a new alert
+> (a still-firing alert won't re-send for an hour), use the **Re-run** button on
+> the incident — it enqueues a fresh investigation as a new incident.
 
 ---
+
+## Managing the stack
+
+`./stack.sh` wraps Docker Compose (which must run from `deploy/`) with a few conveniences —
+it waits for the agent to become healthy and prints the URLs. Common commands:
+
+| Command | Does |
+|---|---|
+| `./stack.sh up` | Build (if needed) and start every service |
+| `./stack.sh down` | Stop and remove containers (data volumes kept) |
+| `./stack.sh restart [svc]` | Restart everything, or one service (e.g. `restart agent`) |
+| `./stack.sh rebuild [svc]` | Rebuild images and restart (default: `agent` + `demo-service`) |
+| `./stack.sh logs [svc]` | Follow logs (all, or one service) |
+| `./stack.sh status` | Show container status |
+| `./stack.sh psql` | Open a psql shell on the incidents database |
+| `./stack.sh seed` · `break` · `fix` | Seed runbooks / drive the demo service |
+| `./stack.sh nuke` | Full reset — also deletes data volumes (asks to confirm) |
+| `./stack.sh help` | Full command list |
+
+---
+
+## Incident dashboard
+
+A built-in web UI (served by the agent itself on `:8080`, no separate service or build step)
+for browsing and acting on incidents. Every investigation is now persisted to the `incidents`
+table, so the dashboard shows live and historical incidents — not just the ephemeral Slack posts.
+
+- **Dashboard** (`/`) — summary cards (open / acknowledged / resolved, avg investigation time)
+  and breakdowns by severity, confidence, top services, and the last 7 days. Auto-refreshes.
+- **Incidents** (`/incidents`) — filterable, paginated list (status / severity / service / search).
+- **Incident detail** (`/incidents/{id}`) — the full root-cause report (evidence, recommended
+  actions, similar incidents) plus actions:
+  - **Acknowledge / Resolve / Reopen** and assign an owner.
+  - **Rate** the report ✅ Correct / ❌ Incorrect (a "Correct" rating is written back to the
+    runbook store — the same learning loop the Slack buttons feed).
+  - **Notes** — free-text comments for context and handoff.
+  - **Re-run** — enqueue a fresh investigation (recorded as a new incident, preserving history).
+
+Every action gives immediate feedback: a top load bar, per-button spinners, and a toast
+confirmation. The UI is server-rendered Go `html/template` + [htmx](https://htmx.org) with
+assets embedded in the binary via `go:embed`. It has no authentication — run it on a
+trusted/internal network (like the existing `/metrics` and Grafana).
 
 ## Configuration
 
@@ -62,7 +106,7 @@ Secrets are loaded from `.env` via `${VAR}` expansion in `config.yaml`. Notable 
 
 | Key | Default | Description |
 
-| `groq_model` | `moonshotai/kimi-k2-instruct` | Any Groq model with tool-use support |
+| `groq_model` | `openai/gpt-oss-120b` | Any Groq model with tool-use support (must support function calling) |
 | `worker_count` | `5` | Parallel investigation workers |
 | `dedup_window_seconds` | `30` | Drops duplicate alerts within this window |
 | `max_llm_iterations` | `5` | Max tool calls per investigation |
@@ -76,6 +120,7 @@ Secrets are loaded from `.env` via `${VAR}` expansion in `config.yaml`. Notable 
 | `POST /slack/actions` | Slack button click payloads |
 | `GET /healthz` | Health check — returns `ok` |
 | `GET /metrics` | Prometheus metrics for the agent itself |
+| `GET /` · `/incidents` · `/incidents/{id}` | Incident dashboard UI (+ `POST` actions for status, feedback, notes, re-run) |
 
 ## Project layout
 
@@ -89,7 +134,8 @@ internal/
   tools/            one file per data source (Prometheus, Loki, k8s, deployments, runbooks)
   llm/              Groq client, tool definitions, ReAct loop, dispatcher
   report/           Slack Block Kit builder and feedback parser
-  store/            PostgreSQL migrations, feedback writes, runbook upserts
+  store/            PostgreSQL migrations, incident + feedback writes, runbook upserts
+  web/              incident dashboard — html/template + htmx UI, embedded assets
 deploy/             Docker Compose stack, Prometheus rules, Grafana dashboard
 scripts/            runbook seeding script
 ```

@@ -1,0 +1,45 @@
+{{define "incident_rows"}}
+<div class="card">
+  <div class="rows-head">
+    <span class="muted">{{.Total}} incident{{if ne .Total 1}}s{{end}}</span>
+  </div>
+  {{if .Incidents}}
+  <table class="incidents">
+    <thead>
+      <tr><th>Sev</th><th>Alert</th><th>Service</th><th>Status</th><th>Owner</th><th>Root cause</th><th>Confidence</th><th>When</th></tr>
+    </thead>
+    <tbody>
+      {{range .Incidents}}
+      <tr onclick="location.href='/incidents/{{.ID}}'">
+        <td><span class="badge {{severityClass .Severity}}">{{.Severity}}</span></td>
+        <td class="strong">{{.AlertName}}</td>
+        <td>{{.Service}}</td>
+        <td><span class="badge {{statusClass .Status}}">{{.Status}}</span></td>
+        <td>{{if .Owner}}{{.Owner}}{{else}}<span class="muted">—</span>{{end}}</td>
+        <td class="truncate">{{if .RootCause}}{{.RootCause}}{{else if .InvestigationError}}<span class="err">failed</span>{{else}}<span class="muted">investigating…</span>{{end}}</td>
+        <td>{{if .Confidence}}<span class="badge {{confidenceClass .Confidence}}">{{.Confidence}}</span>{{else}}<span class="muted">…</span>{{end}}</td>
+        <td class="muted nowrap">{{ago .CreatedAt}}</td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+
+  {{if gt .Pages 1}}
+  <div class="pager">
+    {{if gt .Page 1}}
+    <button hx-get="/incidents?page={{minus1 .Page}}&status={{.Filter.Status}}&severity={{.Filter.Severity}}&service={{.Filter.Service}}&q={{.Filter.Query}}"
+            hx-target="#rows" hx-swap="innerHTML">← Prev</button>
+    {{end}}
+    <span class="muted">Page {{.Page}} of {{.Pages}}</span>
+    {{if lt .Page .Pages}}
+    <button hx-get="/incidents?page={{plus1 .Page}}&status={{.Filter.Status}}&severity={{.Filter.Severity}}&service={{.Filter.Service}}&q={{.Filter.Query}}"
+            hx-target="#rows" hx-swap="innerHTML">Next →</button>
+    {{end}}
+  </div>
+  {{end}}
+
+  {{else}}
+  <p class="muted">No incidents match these filters.</p>
+  {{end}}
+</div>
+{{end}}

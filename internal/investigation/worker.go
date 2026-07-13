@@ -91,6 +91,15 @@ func (p *Pool) processAlert(alert webhook.Alert) {
 		"alert", alert.AlertName,
 	)
 
+	// Persist the incident up-front (status "open") so it shows in the
+	// dashboard while the investigation runs. A failure here is non-fatal.
+	createCtx, createCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	incidentID, err := p.cfg.DB.CreateIncident(createCtx, alert)
+	createCancel()
+	if err != nil {
+		slog.Warn("incident create failed", "fingerprint", alert.Fingerprint, "error", err)
+	}
+
 	// Run investigation with the configured timeout
 	ctx, cancel := context.WithTimeout(context.Background(), p.cfg.InvestigationTimeout)
 	defer cancel()
@@ -102,6 +111,14 @@ func (p *Pool) processAlert(alert webhook.Alert) {
 			"error", err,
 		)
 		InvestigationsCompleted.WithLabelValues("error").Inc()
+
+		if incidentID > 0 {
+			failCtx, failCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			if ferr := p.cfg.DB.FailIncident(failCtx, incidentID, err.Error()); ferr != nil {
+				slog.Warn("incident fail-update failed", "error", ferr)
+			}
+			failCancel()
+		}
 		return
 	}
 
@@ -131,15 +148,24 @@ func (p *Pool) processAlert(alert webhook.Alert) {
 			"error", err,
 		)
 		SlackDeliveries.WithLabelValues("error").Inc()
-		return
+		// Slack is best-effort — still persist the investigation result below.
+	} else {
+		SlackDeliveries.WithLabelValues("success").Inc()
+		slog.Info("report delivered",
+			"fingerprint", alert.Fingerprint,
+			"ts", ts,
+			"total_duration_s", time.Since(start).Seconds(),
+		)
 	}
 
-	SlackDeliveries.WithLabelValues("success").Inc()
-	slog.Info("report delivered",
-		"fingerprint", alert.Fingerprint,
-		"ts", ts,
-		"total_duration_s", time.Since(start).Seconds(),
-	)
+	// Persist the investigation result on the incident.
+	if incidentID > 0 {
+		compCtx, compCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		if err := p.cfg.DB.CompleteIncident(compCtx, incidentID, result, r.InvestigationMS, ts); err != nil {
+			slog.Warn("incident complete failed", "error", err)
+		}
+		compCancel()
+	}
 
 	// Write initial feedback record (correct=nil = not yet reviewed)
 	fbCtx, fbCancel := context.WithTimeout(context.Background(), 5*time.Second)

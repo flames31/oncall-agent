@@ -1,0 +1,91 @@
+{{define "content"}}
+<h1>Dashboard</h1>
+
+<section class="cards">
+  <div class="card stat">
+    <div class="stat-num">{{.Stats.Total}}</div>
+    <div class="stat-label">Total incidents</div>
+  </div>
+  <div class="card stat">
+    <div class="stat-num st-open-text">{{.Stats.Open}}</div>
+    <div class="stat-label">Open</div>
+  </div>
+  <div class="card stat">
+    <div class="stat-num st-ack-text">{{.Stats.Acknowledged}}</div>
+    <div class="stat-label">Acknowledged</div>
+  </div>
+  <div class="card stat">
+    <div class="stat-num st-resolved-text">{{.Stats.Resolved}}</div>
+    <div class="stat-label">Resolved</div>
+  </div>
+  <div class="card stat">
+    <div class="stat-num">{{dur .Stats.AvgInvestigationMS}}</div>
+    <div class="stat-label">Avg investigation</div>
+  </div>
+</section>
+
+<section class="grid-2">
+  <div class="card">
+    <h2>By severity</h2>
+    {{template "barlist" .Stats.Severity}}
+  </div>
+  <div class="card">
+    <h2>By confidence</h2>
+    {{template "barlist" .Stats.Confidence}}
+  </div>
+  <div class="card">
+    <h2>Top services</h2>
+    {{template "barlist" .Stats.TopServices}}
+  </div>
+  <div class="card">
+    <h2>Last 7 days</h2>
+    {{template "barlist" .Stats.Daily}}
+  </div>
+</section>
+
+<div id="recent" hx-get="/" hx-trigger="every 15s" hx-swap="innerHTML">
+  {{template "dashboard_recent" .}}
+</div>
+{{end}}
+
+{{define "dashboard_recent"}}
+<section class="card" id="recent-inner">
+  <h2>Recent incidents</h2>
+  {{if .Recent}}
+  <table class="incidents">
+    <thead><tr><th>Sev</th><th>Alert</th><th>Service</th><th>Status</th><th>Confidence</th><th>When</th></tr></thead>
+    <tbody>
+      {{range .Recent}}
+      <tr onclick="location.href='/incidents/{{.ID}}'">
+        <td><span class="badge {{severityClass .Severity}}">{{.Severity}}</span></td>
+        <td class="strong">{{.AlertName}}</td>
+        <td>{{.Service}}</td>
+        <td><span class="badge {{statusClass .Status}}">{{.Status}}</span></td>
+        <td>{{if .Confidence}}<span class="badge {{confidenceClass .Confidence}}">{{.Confidence}}</span>{{else}}<span class="muted">…</span>{{end}}</td>
+        <td class="muted">{{ago .CreatedAt}}</td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  {{else}}
+  <p class="muted">No incidents yet. They appear here as alerts are investigated.</p>
+  {{end}}
+</section>
+{{end}}
+
+{{define "barlist"}}
+  {{if .}}
+  <ul class="barlist">
+    {{$max := 0}}{{range .}}{{if gt .Count $max}}{{$max = .Count}}{{end}}{{end}}
+    {{range .}}
+    <li>
+      <span class="bar-label">{{.Label}}</span>
+      <span class="bar-track"><span class="bar-fill" style="width:{{barPct .Count $max}}%"></span></span>
+      <span class="bar-val">{{.Count}}</span>
+    </li>
+    {{end}}
+  </ul>
+  {{else}}
+  <p class="muted">No data yet.</p>
+  {{end}}
+{{end}}
